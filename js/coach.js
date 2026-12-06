@@ -6,7 +6,6 @@ import { createPlan, buildWeek, weekIndexFor, validateWeek } from './engine/plan
 import { computeReadiness, loadRatio } from './engine/readiness.js';
 import { doseWorkout, matchActivity, compliance, paceAdjustment, handleMissed, daysWithoutTraining, reentryFactor, evaluateTest } from './engine/adapt.js';
 import * as garmin from './sync/garmin.js';
-import * as strava from './sync/strava.js';
 import { mergeActivities, primary } from './sync/merge.js';
 
 export const S = { pendingTest: null, profile: null, plan: null, workouts: [], activities: [], wellness: [], checkins: {}, readiness: {}, fitness: [], conns: {}, syncing: false, lastSync: null, syncMsg: '' };
@@ -72,7 +71,7 @@ export async function sync({ force = false, initial = false, onProgress = () => 
   S.syncing = true;
   const msgs = [];
   try {
-    const g = S.conns.garmin, s = S.conns.strava;
+    const g = S.conns.garmin;
     let incoming = [];
     if (g?.key) {
       try {
@@ -90,22 +89,11 @@ export async function sync({ force = false, initial = false, onProgress = () => 
       try {
         onProgress('Garmin: Läufe');
         const since = g.actSince || addDays(today(), initial ? -365 : -30);
-        const list = await garmin.fetchActivities(g, since, initial ? 200 : 50);
+        const list = await garmin.fetchActivities(g, since);
         incoming.push(...list);
         g.actSince = addDays(today(), -3); g.activitiesOk = true;
         await db.put('connections', g);
-      } catch (e) { g.activitiesOk = false; await db.put('connections', g); msgs.push('Garmin-Läufe nicht verfügbar, Strava liefert sie'); }
-    }
-    if (s?.access || s?.refresh) {
-      try {
-        onProgress('Strava: Läufe');
-        const after = s.lastActivityEpoch || Math.floor(Date.now() / 1000) - 365 * 86400;
-        const list = await strava.fetchActivities(s, after);
-        incoming.push(...list);
-        const maxStart = Math.max(after, ...list.map((a) => Math.floor(new Date(a.start).getTime() / 1000) - 86400));
-        s.lastActivityEpoch = maxStart;
-        await db.put('connections', s);
-      } catch (e) { msgs.push('Strava: ' + (e.code === 'ratelimit' ? e.message : e.message)); }
+      } catch (e) { g.activitiesOk = false; await db.put('connections', g); msgs.push('Garmin-Läufe konnten nicht geladen werden'); }
     }
     if (incoming.length) {
       const merged = mergeActivities(S.activities, incoming);
@@ -222,7 +210,6 @@ async function processActivities() {
     if (w.hard && !a.laps) {
       try {
         if (a.source === 'garmin' && S.conns.garmin?.key) a.laps = await garmin.fetchLaps(S.conns.garmin, a.extId);
-        else if (a.source === 'strava' && S.conns.strava) { const d = await strava.fetchDetail(S.conns.strava, a.extId); a.laps = d.laps; a.splits = d.splits; }
       } catch { /* ohne Laps bewerten */ }
     }
     const c = compliance(w, a, currentVdot());

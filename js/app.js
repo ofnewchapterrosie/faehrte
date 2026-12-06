@@ -1,4 +1,4 @@
-// App-Shell: Router, Ereignis-Delegation, Strava-Rückkehr, Service Worker
+// App-Shell: Router, Ereignis-Delegation, Service Worker
 import { db, requestPersistence } from './db.js';
 import { S, loadAll, sync } from './coach.js';
 import { nav, toast, closeSheet } from './ui/h.js';
@@ -8,7 +8,6 @@ import * as planView from './ui/plan.js';
 import * as progressView from './ui/progress.js';
 import * as profileView from './ui/profile.js';
 import { sheetActions } from './ui/sheets.js';
-import { exchangeCode } from './sync/strava.js';
 
 const views = { onboarding, today: todayView, plan: planView, progress: progressView, profile: profileView };
 const root = document.getElementById('app');
@@ -73,29 +72,9 @@ document.addEventListener('change', (e) => {
   h?.(el, app, e);
 });
 
-async function handleStravaReturn() {
-  const q = new URLSearchParams(location.search);
-  if (!q.has('state')) return;
-  const state = q.get('state'), code = q.get('code'), err = q.get('error');
-  history.replaceState(null, '', location.pathname);
-  const expected = await db.setting('stravaState');
-  const conn = (await db.get('connections', 'strava')) || {};
-  if (!expected || state !== expected) { toast('Strava-Rückmeldung passte nicht, bitte erneut verbinden.'); return; }
-  await db.setSetting('stravaState', null);
-  if (err) { await db.setSetting('stravaError', err === 'access_denied' ? 'denied' : err); return; }
-  try {
-    await exchangeCode(conn, code);
-    await db.setSetting('stravaError', null);
-    await db.setSetting('stravaJustConnected', true);
-  } catch (e) {
-    await db.setSetting('stravaError', e.code || 'other');
-  }
-}
-
 async function init() {
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   requestPersistence();
-  await handleStravaReturn();
   await loadAll();
   const ob = await db.setting('ob');
   if (!S.profile?.onboarded) { app.view = 'onboarding'; await onboarding.init(app, ob); }

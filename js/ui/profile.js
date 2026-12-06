@@ -4,16 +4,15 @@ import { S, loadAll, currentVdot, currentPaces, addFitness, regenerateFrom, paus
 import { esc, openSheet, closeSheet, toast, copyText } from './h.js';
 import { fmtPace, fmtDateShort, diffDays, addDays, isoDate, DOW, DOW_LONG } from '../engine/util.js';
 import { DIST_LABEL, hrZones } from '../engine/vdot.js';
-import { CONFIG, appUrl, appDomain } from '../config.js';
+import { CONFIG } from '../config.js';
 import { startChange } from './onboarding.js';
 import { testGarmin } from '../sync/garmin.js';
-import { authorizeUrl } from '../sync/strava.js';
 
 const v1 = (x) => x.toFixed(1).replace('.', ',');
 
 export function render() {
   const p = S.profile || {}, plan = S.plan, P = currentPaces(), z = hrZones(p);
-  const g = S.conns.garmin, s = S.conns.strava;
+  const g = S.conns.garmin;
   const lastBackup = S.lastBackup;
   const goalText = plan ? (plan.goal.distance === 'fit' ? 'Fit bleiben' : DIST_LABEL[plan.goal.distance]) : '–';
   const pace = (k, label, color) => `<div class="list-row"><span><b style="color:${color}">${k}</b>&nbsp; ${label}</span><span class="num">${fmtPace(P[k][0])}–${fmtPace(P[k][1])}${z && z[k] ? ` <span class="small quiet">· HF ${k === 'E' ? '≤' + z.E[1] : k === 'I' ? '≥' + z.I[0] : z[k][0] + '–' + z[k][1]}</span>` : ''}</span></div>`;
@@ -32,8 +31,7 @@ export function render() {
     <div class="list-row"><span class="small quiet">Herzfrequenz und Schlafbedarf</span><button class="linkbtn" data-action="hr-edit">Bearbeiten</button></div></section>
 
   <section class="card tight"><h2 style="margin:12px 0 4px">Verbindungen</h2>
-    <div class="list-row"><div><p style="font-weight:500;font-size:15px">Garmin</p><p class="small quiet">${g?.key ? (g.expires ? `Key läuft ${diffDays(today(), g.expires) <= 0 ? 'ab' : `in ${diffDays(today(), g.expires)} Tagen ab`}` : 'Key gespeichert') + (g.activitiesOk === false ? ' · Läufe kommen von Strava' : '') : 'Nicht verbunden'}</p></div><button class="linkbtn" data-action="garmin-edit">${g?.key ? 'Neuer Key' : 'Verbinden'}</button></div>
-    <div class="list-row"><div><p style="font-weight:500;font-size:15px">Strava</p><p class="small quiet">${s?.refresh ? `Eigene API-App${S.lastSync ? ` · Sync vor ${Math.max(1, Math.round((Date.now() - S.lastSync) / 60000))} min` : ''}` : 'Nicht verbunden'}</p></div><button class="linkbtn" data-action="strava-edit">${s?.refresh ? 'Neu verbinden' : 'Einrichten'}</button></div>
+    <div class="list-row"><div><p style="font-weight:500;font-size:15px">Garmin</p><p class="small quiet">${g?.key ? (g.expires ? `Key läuft ${diffDays(today(), g.expires) <= 0 ? 'ab' : `in ${diffDays(today(), g.expires)} Tagen ab`}` : 'Key gespeichert') + (g.activitiesOk === false ? ' · Läufe konnten nicht geladen werden' : '') + (S.lastSync ? ` · Sync vor ${Math.max(1, Math.round((Date.now() - S.lastSync) / 60000))} min` : '') : 'Nicht verbunden'}</p></div><button class="linkbtn" data-action="garmin-edit">${g?.key ? 'Neuer Key' : 'Verbinden'}</button></div>
   </section>
 
   <section style="display:flex;flex-direction:column;gap:8px">
@@ -51,19 +49,6 @@ function garminSheet(app) {
     <div class="field"><label for="gk">Personal API Key</label><input class="input" id="gk" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
     <div class="field"><label for="ge">Laufzeit</label><select class="input" id="ge">${[[30, '30 Tage'], [90, '90 Tage'], [180, '180 Tage'], [365, '1 Jahr']].map(([v, l]) => `<option value="${v}" ${v === 90 ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
     <div data-gmsg></div><button class="btn primary block" data-action="garmin-save">Speichern und testen</button>${g.key ? '<button class="btn ghost block" data-action="garmin-remove">Garmin trennen</button>' : ''}`);
-}
-
-function stravaSheet() {
-  const s = S.conns.strava || {};
-  const copy = (v, key) => `<div class="copy${key ? ' key' : ''}"><code>${esc(v)}</code><button type="button" data-action="copytext" data-text="${esc(v)}">Kopieren</button></div>`;
-  openSheet(`<h2>Strava einrichten</h2><p class="small quiet">Jede Person braucht ihre eigene Strava-App. Kurzfassung der Anleitung:</p>
-    <ol class="steps"><li><span>Im Browser <a href="https://www.strava.com/settings/api" target="_blank" rel="noopener">strava.com/settings/api</a> öffnen.</span></li>
-    <li><span>Formular: Name <b>FÄHRTE ${esc(S.profile?.name || '')}</b>, Category <b>Training</b>, Website und Callback Domain:</span></li></ol>
-    ${copy(appUrl())}${copy(appDomain(), true)}
-    <ol class="steps" start="3" style="counter-reset:s 2"><li><span><b>Create</b>, dann Client ID und Client Secret hier einfügen.</span></li></ol>
-    <div class="field"><label for="sci">Client ID</label><input class="input num" id="sci" inputmode="numeric" value="${esc(s.clientId || '')}"></div>
-    <div class="field"><label for="scs">Client Secret</label><input class="input num" id="scs" value="${esc(s.clientSecret || '')}" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
-    <button class="btn primary block" data-action="strava-connect">Mit Strava verbinden</button>`);
 }
 
 export const actions = {
@@ -101,17 +86,7 @@ export const actions = {
     } catch (e) { msg.innerHTML = `<div class="alert err">${esc(e.message)}</div>`; }
   },
   'garmin-remove': async (el, app) => { await db.del('connections', 'garmin'); delete S.conns.garmin; closeSheet(); app.refresh(); },
-  'strava-edit': () => stravaSheet(),
   copytext: (el) => copyText(el.dataset.text),
-  'strava-connect': async () => {
-    const clientId = document.getElementById('sci').value.trim(), clientSecret = document.getElementById('scs').value.trim();
-    if (!/^\d+$/.test(clientId) || clientSecret.length < 20) return toast('Client ID und Secret prüfen');
-    const conn = { ...(S.conns.strava || {}), id: 'strava', clientId, clientSecret };
-    await db.put('connections', conn);
-    const state = Math.random().toString(36).slice(2) + Date.now().toString(36);
-    await db.setSetting('stravaState', state);
-    location.href = authorizeUrl(clientId, state);
-  },
   backup: () => openSheet(`<h2>Backup exportieren</h2><p class="small quiet">Speichert alle Daten als Datei. Mit Passwort wird sie verschlüsselt (empfohlen, weil auch deine Zugangsdaten enthalten sind).</p><div class="field"><label for="bpw">Passwort (optional)</label><input class="input" id="bpw" type="password" autocomplete="new-password"></div><button class="btn primary block" data-action="backup-go">Exportieren</button>`),
   'backup-go': async (el, app) => {
     const pw = document.getElementById('bpw').value;
@@ -143,9 +118,7 @@ export const actions = {
   },
   advanced: async () => {
     const relay = (await db.setting('relayUrl')) || CONFIG.RELAY_URL;
-    const usage = await db.setting('stravaUsage');
     openSheet(`<h2>Erweitert</h2><div class="field"><label for="rl">Relay-Adresse</label><input class="input" id="rl" value="${esc(relay)}" autocapitalize="off" spellcheck="false"></div><button class="btn block" data-action="relay-save">Speichern und prüfen</button><div data-rmsg></div>
-      ${usage ? `<p class="small quiet">Strava-Abrufe heute (15 min, Tag): ${esc(usage.usage)} von 100/1.000 bzw. 200/2.000</p>` : ''}
       <p class="small quiet">Engine-Version 1.0.0 · Daten liegen nur auf diesem Gerät.</p>
       <button class="btn ghost block" style="color:var(--low)" data-action="reset">App zurücksetzen</button>`);
   },

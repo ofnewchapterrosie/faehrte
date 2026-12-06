@@ -1,24 +1,23 @@
-// Onboarding in 9 Schritten, inklusive Einsteiger-Anleitungen für Garmin und Strava
+// Onboarding in 8 Schritten. Alle Daten kommen von Garmin.
 import { db } from '../db.js';
 import { S, loadAll, sync, analyzeHistory, addFitness, startPlan, currentVdot } from '../coach.js';
-import { appUrl, appDomain } from '../config.js';
 import { esc, toast, copyText, segBar, workoutMeta, SYSTEM_COLOR } from './h.js';
 import { isoDate, addDays, fmtTime, fmtKm, fmtPace, DOW, DOW_LONG, fmtDateShort, diffDays, clamp } from '../engine/util.js';
 import { DIST, DIST_LABEL, vdotFromRace, rateGoal, raceTime, paces, expectedGain } from '../engine/vdot.js';
 import { createPlan, buildWeek, checkGoal, PHASE_LABEL } from '../engine/plan.js';
 import { testGarmin } from '../sync/garmin.js';
-import * as strava from '../sync/strava.js';
+import { effortsFromActivities, fetchLapEfforts } from '../sync/garmin.js';
 
 export const noNav = true;
 let OB = null;
 const EFFORT_LABEL = { '1K': '1 km', '1 mile': '1 Meile', '2 mile': '2 Meilen', '5K': '5 km', '10K': '10 km', '15K': '15 km', '10 mile': '10 Meilen', '20K': '20 km', 'Half-Marathon': 'Halbmarathon', '30K': '30 km', Marathon: 'Marathon' };
-const STEPS = ['Willkommen', 'Über dich', 'Garmin', 'Strava', 'Profil', 'Ziel', 'Woche', 'Steuerung', 'Vorschau'];
+const STEPS = ['Willkommen', 'Über dich', 'Garmin', 'Profil', 'Ziel', 'Woche', 'Steuerung', 'Vorschau'];
+const GOAL_STEP = 4, ANALYSIS_STEP = 3;
 
 const defaults = () => ({
   step: 0, sub: 1,
   about: { name: '', birthYear: '', sex: '', height: '', weight: '', years: '2', injuries: '', injuredNow: false },
   garmin: { ok: false, expiresDays: 90 },
-  strava: { ok: false, skipped: false, clientId: '', clientSecret: '' },
   analysis: null, excluded: [], manual: null,
   goal: { distance: 'hm', raceDate: addDays(isoDate(), 98), weeks: 12, mode: 'best', targetSec: null },
   days: { run: [1, 3, 6], long: 6, strength: [], hills: false, maxMin: {} },
@@ -29,32 +28,21 @@ async function save() { await db.setSetting('ob', OB); }
 
 export async function init(app, ob) {
   OB = ob || defaults();
-  if (await db.setting('stravaJustConnected')) {
-    await db.setSetting('stravaJustConnected', null);
-    OB.step = 3; OB.sub = 6; OB.strava.ok = true; OB.strava.error = null;
-    await loadAll();
-    try {
-      const list = await strava.fetchActivities(S.conns.strava, Math.floor(Date.now() / 1000) - 60 * 86400, 1);
-      OB.strava.last = list.sort((a, b) => (a.start < b.start ? 1 : -1))[0] || null;
-    } catch { OB.strava.last = null; }
-    await save();
-  }
-  const err = await db.setting('stravaError');
-  if (err) { OB.step = 3; OB.strava.error = err; OB.sub = err === 'badrequest' ? 5 : err === 'athletes' ? 2 : 6; await db.setSetting('stravaError', null); await save(); }
+  if (OB.strava || OB.step > 7) { OB = { ...defaults(), about: OB.about, garmin: OB.garmin }; OB.step = OB.garmin?.ok ? 3 : Math.min(OB.step, 2); await save(); }
 }
 
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
 
 function top(back = true) {
-  const first = OB.returnTo ? 5 : 0;
-  const range = OB.returnTo ? STEPS.slice(5) : STEPS;
+  const first = OB.returnTo ? GOAL_STEP : 0;
+  const range = OB.returnTo ? STEPS.slice(GOAL_STEP) : STEPS;
   const idx = OB.step - first;
   return `<div class="ob-top">${back && OB.step > first ? '<button class="linkbtn" data-action="ob-back" aria-label="Zurück">‹ Zurück</button>' : '<span></span>'}<div class="progress" aria-label="Schritt ${idx + 1} von ${range.length}">${range.map((_, i) => `<span class="${i <= idx ? 'on' : ''}"></span>`).join('')}</div>${OB.returnTo ? '<button class="linkbtn" data-action="ob-cancel">Abbrechen</button>' : ''}</div>`;
 }
 
 export function render() {
-  const fn = [welcome, about, garminStep, stravaStep, analysisStep, goalStep, weekStep, controlStep, previewStep][OB.step];
+  const fn = [welcome, about, garminStep, analysisStep, goalStep, weekStep, controlStep, previewStep][OB.step];
   return `<div class="ob" style="display:flex;flex-direction:column;gap:18px;min-height:calc(100dvh - 60px)">${top()}${fn()}</div>`;
 }
 
@@ -87,7 +75,7 @@ function about() {
 // ---------- 3 Garmin ----------
 function garminStep() {
   const g = OB.garmin;
-  return `<h1>Garmin verbinden</h1><p class="lead">FÄHRTE liest Schlaf, HRV und Ruhepuls von deiner Uhr. Dafür brauchst du einen persönlichen Schlüssel aus Garmin Connect. Das dauert 2 Minuten.</p>
+  return `<h1>Garmin verbinden</h1><p class="lead">FÄHRTE holt alles von deiner Garmin-Uhr: Läufe, Schlaf, HRV und Ruhepuls. Dafür brauchst du einen persönlichen Schlüssel aus Garmin Connect. Das dauert 2 Minuten.</p>
   <ol class="steps">
     <li><span>Öffne <b>Garmin Connect im Browser</b> (nicht in der App) und melde dich an.<br><a href="https://connect.garmin.com/modern/settings" target="_blank" rel="noopener">connect.garmin.com öffnen</a></span></li>
     <li><span>Gehe zu <b>Einstellungen</b> und ganz unten zu <b>Personal API Key</b>.</span></li>
@@ -100,48 +88,11 @@ function garminStep() {
   ${g.ok ? `<div class="alert ok"><b>Verbunden.</b> ${esc(g.preview || 'Daten empfangen.')}</div>` : ''}
   <div class="ob-actions">
     ${g.ok ? '<button class="btn primary block" data-action="ob-next">Weiter</button>' : `<button class="btn primary block" data-action="ob-garmin-test" ${g.key ? '' : 'disabled'}>${g.testing ? 'Prüfe …' : 'Verbinden und testen'}</button>`}
-    ${g.ok ? '' : '<button class="btn ghost block" data-action="ob-skip-garmin">Später einrichten</button>'}
+    ${g.ok ? '' : '<p class="small quiet" style="text-align:center">Ohne Garmin kann FÄHRTE weder Läufe noch Erholung auswerten.</p>'}
   </div>`;
 }
 
-// ---------- 4 Strava ----------
-function stravaStep() {
-  const s = OB.strava, n = OB.sub;
-  const name = `FÄHRTE ${OB.about.name || ''}`.trim();
-  const copy = (v, key = false) => `<div class="copy${key ? ' key' : ''}"><code>${esc(v)}</code><button type="button" data-action="copy" data-text="${esc(v)}">Kopieren</button></div>`;
-  const head = `<h1>Strava verbinden</h1><p class="small quiet">Schritt ${n} von 6</p>`;
-  const errMap = { badrequest: 'Strava hat Client ID oder Secret nicht akzeptiert. Bitte beide noch einmal kopieren und einfügen.', athletes: 'Diese Strava-App ist schon mit einem anderen Konto verbunden. Jede Person braucht ihre eigene Strava-App.', denied: 'Du hast die Freigabe bei Strava abgelehnt. Tippe erneut auf „Mit Strava verbinden“ und dann auf „Authorize“.', redirect: 'Die Domain bei Strava stimmt nicht. Kopiere sie hier und ersetze den Eintrag unter „Authorization Callback Domain“.', other: 'Die Verbindung hat nicht geklappt. Prüfe deine Internetverbindung und versuche es erneut.' };
-  const err = s.error ? `<div class="alert err">${esc(errMap[s.error] || errMap.other)}</div>` : '';
-  const nav = (next = 'Weiter', disabled = false) => `<div class="ob-actions"><button class="btn primary block" data-action="ob-sub" data-d="1" ${disabled ? 'disabled' : ''}>${next}</button>${n === 1 ? '<button class="btn ghost block" data-action="ob-skip-strava">Später einrichten</button>' : '<button class="btn ghost block" data-action="ob-sub" data-d="-1">Einen Schritt zurück</button>'}</div>`;
-  if (n === 1) return `${head}<p class="lead">Strava gibt deine Daten nur an Apps heraus, die du selbst freischaltest. Dafür legst du einmalig einen eigenen Zugang an. Kostet nichts, dauert 3 Minuten.</p><div class="alert">Am Computer geht es am bequemsten, am Handy funktioniert es auch. Garmin liefert deine Läufe übrigens auch ohne Strava.</div>${nav("Los geht's")}`;
-  if (n === 2) return `${head}${err}<p class="lead">Öffne die Strava-Einstellungen für Entwickler im <b>Browser</b>, nicht in der Strava-App.</p><a class="btn block" href="https://www.strava.com/settings/api" target="_blank" rel="noopener">strava.com/settings/api öffnen</a><p class="small quiet" style="line-height:1.5">Siehst du eine Anmeldeseite? Melde dich mit deinem normalen Strava-Konto an. Danach siehst du die Seite „My API Application“.</p>${nav('Seite ist offen')}`;
-  if (n === 3) return `${head}${err}<p class="lead">Fülle das Formular so aus. Die Feldnamen stehen genau so auf der Strava-Seite.</p>
-    <div class="shot">
-      <div class="f"><b>Application Name</b>${copy(name)}</div>
-      <div class="f"><b>Category</b><span>Training auswählen</span></div>
-      <div class="f"><b>Club</b><span class="quiet">leer lassen</span></div>
-      <div class="f"><b>Website</b>${copy(appUrl())}</div>
-      <div class="f"><b>Application Description</b>${copy('Private Laufplanung')}</div>
-      <div class="f mark"><b>Authorization Callback Domain · wichtig</b>${copy(appDomain(), true)}<span class="small quiet">Ohne https:// und ohne Schrägstrich.</span></div>
-    </div><p class="small quiet">Dann die Nutzungsbedingungen abhaken und <b>Create</b> tippen.</p>${nav('Erledigt')}`;
-  if (n === 4) return `${head}<p class="lead">Fragt Strava nach einem Bild für die App? Speichere dieses Icon und lade es dort hoch. Wenn nicht, einfach weiter.</p><a class="btn block" href="icons/icon-512.png" download="faehrte-icon.png">Icon speichern</a>${nav('Weiter')}`;
-  if (n === 5) {
-    const idOk = /^\d{3,10}$/.test((s.clientId || '').trim()), secOk = /^[a-z0-9]{20,64}$/i.test((s.clientSecret || '').trim());
-    return `${head}${err}<p class="lead">Auf der Strava-Seite stehen jetzt <b>Client ID</b> (eine Zahl) und <b>Client Secret</b> (hinter „show“). Kopiere beide hierher.</p>
-    <div class="field"><label for="ob-cid">Client ID</label><input class="input num" id="ob-cid" inputmode="numeric" data-bind="strava.clientId" value="${esc(s.clientId)}" autocomplete="off"></div>
-    ${s.clientId && !idOk ? '<p class="small" style="color:var(--low)">Die Client ID besteht nur aus Ziffern.</p>' : ''}
-    <div class="field"><label for="ob-csec">Client Secret</label><input class="input num" id="ob-csec" data-bind="strava.clientSecret" value="${esc(s.clientSecret)}" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
-    ${s.clientSecret && !secOk ? '<p class="small" style="color:var(--low)">Das Secret ist eine lange Kette aus Buchstaben und Ziffern.</p>' : ''}
-    <div class="ob-actions"><button class="btn primary block" data-action="ob-sub" data-d="1" ${idOk && secOk ? '' : 'disabled'}>Weiter</button><button class="btn ghost block" data-action="ob-sub" data-d="-1">Einen Schritt zurück</button></div>`;
-  }
-  // 6
-  if (s.ok) return `${head}<div class="alert ok"><b>Verbunden.</b> ${s.last ? `Dein letzter Lauf: ${fmtKm(s.last.km)} km am ${fmtDateShort(s.last.date)}.` : 'Strava ist bereit.'}</div><div class="ob-actions"><button class="btn primary block" data-action="ob-next">Weiter</button></div>`;
-  return `${head}${err}<p class="lead">Letzter Schritt: Strava fragt dich, ob FÄHRTE deine Läufe lesen darf. Tippe dort auf <b>Authorize</b>, danach geht es automatisch hierher zurück.</p>
-  ${s.error === 'redirect' ? copy(appDomain(), true) : ''}
-  <div class="ob-actions"><button class="btn primary block" data-action="ob-strava-connect">Mit Strava verbinden</button><button class="btn ghost block" data-action="ob-sub" data-d="-1">Einen Schritt zurück</button><button class="linkbtn" data-action="ob-strava-redirect-help">Strava zeigt „redirect_uri invalid“?</button></div>`;
-}
-
-// ---------- 5 Analyse ----------
+// ---------- 4 Profil aus Garmin ----------
 function analysisStep() {
   const a = OB.analysis;
   if (!a || OB.analyzing) return `<h1>Dein Läuferprofil</h1><div class="card"><div class="syncbar"><span class="spin"></span>${esc(OB.analyzeMsg || 'Lade deine Läufe …')}</div><p class="small quiet">Beim ersten Mal kann das eine Minute dauern.</p></div>`;
@@ -163,6 +114,7 @@ function analysisStep() {
     <p class="small quiet">${esc(vd.note)}</p>
     <div class="grid3"><div class="mini"><div class="k">Locker</div><div class="v">${fmtPace(P.E[0])}</div></div><div class="mini"><div class="k">Schwelle</div><div class="v">${fmtPace(P.T[0] + 3)}</div></div><div class="mini"><div class="k">Intervall</div><div class="v">${fmtPace(P.I[0] + 3)}</div></div></div>
   </div>
+  ${S.conns.garmin?.activitiesOk === false ? '<div class="alert err">Garmin hat keine Läufe geliefert. Plan und Gesundheitsdaten funktionieren trotzdem; schick bitte einen Screenshot, dann passe ich den Abruf an.</div>' : !S.activities.length ? '<div class="alert warn">Keine Läufe der letzten 12 Monate gefunden.</div>' : `<p class="small quiet">${S.activities.filter((x) => !x.dupOf).length} Läufe der letzten 12 Monate von Garmin geladen.</p>`}
   <div class="alert">${wellCount >= 14 ? `Gesundheitsdaten: ${wellCount} Nächte mit HRV, Baseline steht.` : `Gesundheitsdaten: ${wellCount} von 14 Nächten. Bis dahin ist die tägliche Bewertung vorläufig.`}</div>
   <div class="ob-actions"><button class="btn primary block" data-action="ob-next">Passt so</button><button class="btn ghost block" data-action="ob-reanalyze">Neu laden</button></div>`;
 }
@@ -207,15 +159,10 @@ async function runAnalysis(app) {
   try {
     await sync({ force: true, initial: true, onProgress: (m) => { OB.analyzeMsg = m; const el = document.querySelector('.syncbar'); if (el) el.innerHTML = `<span class="spin"></span>${esc(m)}`; } });
   } catch (e) { toast('Laden teilweise fehlgeschlagen: ' + e.message); }
-  const efforts = [];
-  if (S.conns.strava?.access) {
-    const cands = strava.pickEffortCandidates(S.activities.filter((x) => x.source === 'strava'));
-    let i = 0;
-    for (const c of cands) {
-      i++; OB.analyzeMsg = `Bestzeiten suchen (${i}/${cands.length})`;
-      const el = document.querySelector('.syncbar'); if (el) el.innerHTML = `<span class="spin"></span>${esc(OB.analyzeMsg)}`;
-      try { const d = await strava.fetchDetail(S.conns.strava, c.extId); efforts.push(...d.efforts); } catch (e) { if (e.code === 'ratelimit') break; }
-    }
+  const efforts = effortsFromActivities(S.activities);
+  if (!efforts.length && S.conns.garmin?.key) {
+    OB.analyzeMsg = 'Bestzeiten aus Splits suchen'; const el = document.querySelector('.syncbar'); if (el) el.innerHTML = `<span class="spin"></span>${esc(OB.analyzeMsg)}`;
+    try { efforts.push(...(await fetchLapEfforts(S.conns.garmin, S.activities))); } catch { /* ohne Splits weiter */ }
   }
   const a = analyzeHistory(S.activities, efforts);
   a.estVdot = estimateFromRuns(S.activities);
@@ -319,7 +266,7 @@ export function onInput(el, app) {
   if (k === 'garmin.expiresDays') v = Number(v);
   setPath(OB, k, v);
   save();
-  if (el.type === 'checkbox' || k.startsWith('strava.') || k === 'about.name' || k === 'garmin.key' || k.startsWith('manual.')) {
+  if (el.type === 'checkbox' || k === 'about.name' || k === 'garmin.key' || k.startsWith('manual.')) {
     const pos = el.selectionStart;
     const id = el.id;
     app.refresh();
@@ -329,13 +276,13 @@ export function onInput(el, app) {
 }
 
 export const actions = {
-  'ob-back': async (el, app) => { OB.step = Math.max(OB.returnTo ? 5 : 0, OB.step - 1); await save(); app.refresh(); },
+  'ob-back': async (el, app) => { OB.step = Math.max(OB.returnTo ? GOAL_STEP : 0, OB.step - 1); await save(); app.refresh(); },
   'ob-cancel': async (el, app) => { OB = null; await db.setSetting('ob', null); app.go('profile'); },
   'ob-next': async (el, app) => {
     OB.step++;
     if (OB.step === 2 && OB.about.injuredNow == null) OB.about.injuredNow = false;
     await save(); app.refresh();
-    if (OB.step === 4 && !OB.analysis) runAnalysis(app);
+    if (OB.step === ANALYSIS_STEP && !OB.analysis) runAnalysis(app);
   },
   'ob-set': async (el, app) => { setPath(OB, el.dataset.k, el.dataset.v); await save(); app.refresh(); },
   'ob-change': async (el, app) => {
@@ -370,19 +317,6 @@ export const actions = {
     }
     g.testing = false; await save(); app.refresh();
   },
-  'ob-skip-garmin': async (el, app) => { OB.garmin.skipped = true; OB.step++; await save(); app.refresh(); },
-  'ob-skip-strava': async (el, app) => { OB.strava.skipped = true; OB.step++; await save(); app.refresh(); if (!OB.analysis) runAnalysis(app); },
-  'ob-sub': async (el, app) => { OB.sub = clamp(OB.sub + Number(el.dataset.d), 1, 6); OB.strava.error = OB.sub === 6 ? OB.strava.error : null; await save(); app.refresh(); },
-  'ob-strava-connect': async () => {
-    const s = OB.strava;
-    const conn = { ...(await db.get('connections', 'strava') || {}), id: 'strava', clientId: s.clientId.trim(), clientSecret: s.clientSecret.trim() };
-    await db.put('connections', conn);
-    const state = Math.random().toString(36).slice(2) + Date.now().toString(36);
-    await db.setSetting('stravaState', state);
-    await save();
-    location.href = strava.authorizeUrl(conn.clientId, state);
-  },
-  'ob-strava-redirect-help': async (el, app) => { OB.strava.error = 'redirect'; OB.sub = 3; await save(); app.refresh(); },
   copy: (el) => copyText(el.dataset.text),
   'ob-start': async (el, app) => {
     el.disabled = true;
@@ -402,7 +336,7 @@ export const actions = {
   },
 };
 
-// Aus dem Profil: Ziel oder Woche ändern (Schritte 6–9)
+// Aus dem Profil: Ziel oder Woche ändern (Schritte 5–8)
 export async function startChange(app) {
   OB = defaults();
   const p = S.profile, plan = S.plan;
@@ -412,7 +346,7 @@ export async function startChange(app) {
   OB.manual = null; OB.excluded = [];
   OB.analysis.best = []; OB.keepVdot = currentVdot();
   if (plan) { OB.goal = { ...plan.goal, raceDate: plan.goal.raceDate || addDays(isoDate(), 98) }; OB.days = { ...plan.days, maxMin: { ...(plan.days.maxMin || {}) } }; }
-  OB.step = 5; OB.returnTo = 'profile';
+  OB.step = GOAL_STEP; OB.returnTo = 'profile';
   await save();
   app.go('onboarding');
 }
