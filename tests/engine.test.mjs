@@ -144,3 +144,17 @@ test('Zielzeit-Bewertung', () => {
   assert.equal(rateGoal({ vdot: 44, distance: 'hm', targetSec: 1 * 3600 + 30 * 60, weeks: 14 }).level, 'nicht empfohlen');
   assert.ok(checkGoal({ startDate: '2026-12-07', goal: { distance: 'm', raceDate: '2027-01-10' }, days: { run: [1, 3, 6] }, history: { avg4: 10 } }).warnings.length >= 2);
 });
+
+test('Bestzeiten aus Garmin: schnellste Abschnitte und ganze Läufe', async () => {
+  const { effortsFromActivities, bestWindow } = await import('../js/sync/garmin.js');
+  const acts = [
+    { date: '2026-11-01', km: 12, movingSec: 3600, fast: { '5K': { meters: 5000, seconds: 1400 }, '10K': { meters: 10000, seconds: 2900 } } },
+    { date: '2026-10-20', km: 5.02, movingSec: 1320, fast: null },
+    { date: '2026-10-21', km: 8, movingSec: 2600, fast: null },
+  ];
+  const e = effortsFromActivities(acts);
+  assert.equal(e.filter((x) => x.name === '5K').length, 2);
+  assert.ok(e.some((x) => x.name === '5K' && Math.abs(x.seconds - 1315) < 3));
+  const laps = [300, 290, 280, 285, 290, 330, 340].map((sec) => ({ km: 1, sec }));
+  assert.equal(Math.round(bestWindow(laps, 5)), 1445);
+});

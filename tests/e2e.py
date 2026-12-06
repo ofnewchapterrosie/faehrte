@@ -1,4 +1,4 @@
-# Ende-zu-Ende-Test im Browser: Onboarding mit simuliertem Relay (Garmin + Strava), dann alle Tabs.
+# Ende-zu-Ende-Test im Browser: Onboarding mit simuliertem Relay (nur Garmin), dann alle Tabs.
 # Start: python3 tests/e2e.py  (serviert das Projekt auf Port 8765)
 import json, math, random, base64, time, threading, http.server, functools, os, sys, datetime as dt
 from urllib.parse import urlparse, parse_qs
@@ -8,7 +8,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = sys.argv[1] if len(sys.argv) > 1 else '/tmp/faehrte-shots'
 os.makedirs(OUT, exist_ok=True)
 PORT = 8765
-RELAY = 'https://faehrte-relay.DEIN-NAME.workers.dev'
+RELAY = 'https://faehrte-relay.ofnewchapterrosie.workers.dev'
 random.seed(7)
 TODAY = dt.date.today()
 
@@ -67,7 +67,9 @@ def handle(route):
     if p.startswith('/garmin/api/wellness-service'): return j([])
     if p.startswith('/garmin/api/activitylist-service'):
         start = q.get('startDate', ['2000-01-01'])[0]
-        return j([{'activityId': 1000 + i, 'activityName': 'Lauf', 'startTimeLocal': f"{r['date'].isoformat()} 07:30:00", 'distance': r['km'] * 1000, 'duration': r['sec'] + 30, 'movingDuration': r['sec'], 'averageHR': r['hr'], 'activityType': {'typeKey': 'running'}, 'elevationGain': 40} for i, r in enumerate(runs) if r['date'].isoformat() >= start][::-1])
+        off = int(q.get('start', ['0'])[0]); lim = int(q.get('limit', ['100'])[0])
+        lst = [{'activityId': 1000 + i, 'activityName': 'Lauf', 'startTimeLocal': f"{r['date'].isoformat()} 07:30:00", 'distance': r['km'] * 1000, 'duration': r['sec'] + 30, 'movingDuration': r['sec'], 'averageHR': r['hr'], 'activityType': {'typeKey': 'running'}, 'elevationGain': 40, **({'fastestSplit_5000': r['sec'] / r['km'] * 5 * (1 if r.get('race') else 0.97), 'fastestSplit_1000': r['sec'] / r['km'] * 0.93} if r['km'] >= 5 else {}), **({'fastestSplit_10000': r['sec'] / r['km'] * 10 * 0.99} if r['km'] >= 10 else {})} for i, r in enumerate(runs) if r['date'].isoformat() >= start][::-1]
+        return j(lst[off:off + lim])
     if p.startswith('/garmin/api/activity-service'): return j({'lapDTOs': [{'distance': 1000, 'movingDuration': 300, 'averageHR': 150}]})
     if p == '/strava/token': return j({'access_token': 'acc', 'refresh_token': 'ref', 'expires_at': int(time.time()) + 21600, 'athlete': {'id': 42, 'firstname': 'Flo'}})
     if p.startswith('/strava/api/athlete/activities'):
@@ -95,7 +97,6 @@ with sync_playwright() as pw:
     def strava_auth(route):
         q = parse_qs(urlparse(route.request.url).query)
         route.fulfill(status=302, headers={'Location': f"http://127.0.0.1:{PORT}/?state={q['state'][0]}&code=abc&scope=read,activity:read_all"})
-    ctx.route('https://www.strava.com/oauth/authorize*', strava_auth)
     page = ctx.new_page()
     page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
     page.on('pageerror', lambda e: errors.append('PAGEERROR ' + str(e)))
@@ -111,17 +112,6 @@ with sync_playwright() as pw:
     page.click('text=Verbinden und testen')
     page.wait_for_selector('text=Verbunden.')
     shot('03-garmin')
-    page.click('button:has-text("Weiter")')
-    page.click('text=Los geht')  # Strava 1
-    page.click('text=Seite ist offen')
-    shot('04-strava-form')
-    page.click('button:has-text("Erledigt")')
-    page.click('button:has-text("Weiter")')
-    page.fill('#ob-cid', '123456'); page.fill('#ob-csec', 'abcdef0123456789abcdef0123456789abcdef01')
-    page.click('button:has-text("Weiter")')
-    page.click('text=Mit Strava verbinden')
-    page.wait_for_selector('text=Dein letzter Lauf', timeout=15000)
-    shot('05-strava-ok')
     page.click('button:has-text("Weiter")')
     page.wait_for_selector('text=Passt so', timeout=60000)
     shot('06-analysis')
@@ -165,7 +155,7 @@ with sync_playwright() as pw:
     page.click('text=Plan pausieren'); page.click('.sheet >> button:has-text("Pausieren")'); page.wait_for_timeout(300)
     page.click('.nav >> text=Heute'); page.wait_for_timeout(300); shot('21-paused')
     page.click('text=Weiter trainieren'); page.wait_for_timeout(800); shot('22-resumed')
-    state = page.evaluate("""async () => { const m = await import('./js/coach.js'); return { acts: m.S.activities.length, dups: m.S.activities.filter(a=>a.dupOf).length, well: m.S.wellness.length, workouts: m.S.workouts.length, vdot: m.currentVdot(), readiness: m.S.readiness[m.today()] && [m.S.readiness[m.today()].score, m.S.readiness[m.today()].color, m.S.readiness[m.today()].reasons] }; }""")
+    state = page.evaluate("""async () => { const m = await import('./js/coach.js'); return { acts: m.S.activities.length, best: (m.S.profile.history.best||[]).map(b=>b.name+' '+Math.round(b.seconds)).join(', '), dups: m.S.activities.filter(a=>a.dupOf).length, well: m.S.wellness.length, workouts: m.S.workouts.length, vdot: m.currentVdot(), readiness: m.S.readiness[m.today()] && [m.S.readiness[m.today()].score, m.S.readiness[m.today()].color, m.S.readiness[m.today()].reasons] }; }""")
     print('STATE', json.dumps(state, ensure_ascii=False))
     b.close()
 srv.shutdown()

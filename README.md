@@ -1,6 +1,6 @@
 # FÄHRTE
 
-Adaptive Laufcoaching-App für eine Freundesgruppe. Jede Person nutzt sie auf dem eigenen Handy, mit eigenem Garmin- und Strava-Zugang. Alle Daten bleiben auf dem Gerät.
+Adaptive Laufcoaching-App für eine Freundesgruppe. Jede Person nutzt sie auf dem eigenen Handy, mit ihrem eigenen Garmin-Zugang. Alle Daten bleiben auf dem Gerät.
 
 - Progressiver Plan bis zum Zielrennen (5 km bis Marathon oder „Fit bleiben“), Phasen Basis, Aufbau, Spezifisch, Taper
 - Tägliche Readiness aus HRV, Schlaf, Ruhepuls, Trainingslast und Check-in, mit Wahl „Wie geplant“ oder „Dosiert“
@@ -14,7 +14,7 @@ Adaptive Laufcoaching-App für eine Freundesgruppe. Jede Person nutzt sie auf de
 | --- | --- |
 | `index.html`, `css/`, `js/app.js` | PWA-Shell, Router, Design |
 | `js/engine/` | Coach-Engine ohne DOM: VDOT, Bibliothek, Plan, Readiness, Anpassung |
-| `js/sync/` | Garmin Personal API, Strava, Duplikat-Zusammenführung |
+| `js/sync/` | Garmin Personal API (Läufe, Splits, Bestzeiten, Schlaf, HRV, Ruhepuls), Zusammenführung |
 | `js/coach.js` | Koordinator: Sync, Engine, Engine-Log |
 | `js/ui/` | Onboarding und die vier Tabs |
 | `relay/worker.js` | Zustandsloser Cloudflare Worker |
@@ -30,12 +30,11 @@ Adaptive Laufcoaching-App für eine Freundesgruppe. Jede Person nutzt sie auf de
 ## Für jede Person
 
 1. Die Adresse im Handy-Browser öffnen und auf den Home-Bildschirm legen (iOS: Safari → Teilen → Zum Home-Bildschirm).
-2. Das Onboarding führt durch Garmin-Key und eigene Strava-App, mit Anleitung für Einsteiger.
+2. Das Onboarding führt durch den Garmin-Key, mit Anleitung für Einsteiger. Strava wird nicht gebraucht.
 
-## Datenquellen und Regeln
+## Datenquelle
 
-- **Garmin:** Personal API Key pro Person, Endpunkte über `personal.connectapi.garmin.com` (wie in Takt). Der Abruf der Aktivitätsliste ist über die Personal API noch nicht verifiziert; liefert er nichts, kommen die Läufe von Strava.
-- **Strava:** eigene API-App pro Person im Single Player Mode. Strava-Daten werden nur der Person selbst angezeigt und nie an KI-Dienste gegeben (API Policy §2.3 und §5.3).
+Alles kommt von Garmin über den Personal API Key jeder Person (`personal.connectapi.garmin.com`, Endpunkte wie in Takt): Läufe mit Splits, Garmins schnellste Abschnitte als Bestzeiten, Schlaf, HRV, Ruhepuls, Body Battery. Strava wurde in Version 1.1 entfernt: Bei Garmin-Nutzern sind die Strava-Läufe ohnehin Kopien der Uhrdaten, und eine eigene Strava-App setzt ein Strava-Abo voraus.
 
 ## Entwicklung
 
