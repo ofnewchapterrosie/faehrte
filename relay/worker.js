@@ -37,11 +37,11 @@ export default {
     const origin = req.headers.get('Origin') || '';
     const h = cors(origin, env);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
-    if (env.ALLOWED_ORIGIN && env.ALLOWED_ORIGIN !== '*' && origin !== env.ALLOWED_ORIGIN) {
-      return new Response(JSON.stringify({ error: 'origin' }), { status: 403, headers: { ...h, 'Content-Type': 'application/json' } });
-    }
     const url = new URL(req.url);
     const path = url.pathname;
+    if (path !== '/health' && env.ALLOWED_ORIGIN && env.ALLOWED_ORIGIN !== '*' && origin !== env.ALLOWED_ORIGIN) {
+      return new Response(JSON.stringify({ error: 'origin' }), { status: 403, headers: { ...h, 'Content-Type': 'application/json' } });
+    }
     try {
       if (path === '/health') return new Response(JSON.stringify({ ok: true, app: 'faehrte-relay', v: 1 }), { headers: { ...h, 'Content-Type': 'application/json' } });
 
