@@ -73,7 +73,12 @@ document.addEventListener('change', (e) => {
 });
 
 async function init() {
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+    // Neue Version aktiv: einmal neu laden, damit keine alten und neuen Dateien gemischt laufen
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !window.__reloaded) { window.__reloaded = true; location.reload(); } });
+  }
   requestPersistence();
   await loadAll();
   const ob = await db.setting('ob');
