@@ -1,0 +1,16 @@
+{
+  "name": "FÄHRTE",
+  "short_name": "FÄHRTE",
+  "description": "Adaptive Laufcoaching-App: dein Plan, angepasst an Schlaf, Erholung und Leistung.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0E0F11",
+  "theme_color": "#0E0F11",
+  "lang": "de",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
